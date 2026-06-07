@@ -104,7 +104,7 @@ gcloud --version          # Google Cloud CLI
 ```bash
 # 1. Clone and navigate
 git clone <your-repo-url>
-cd fraudsentinel
+cd fraudsentinel_FINAL
 
 # 2. Create virtual environment
 python -m venv venv
@@ -421,8 +421,8 @@ git push origin main
 ### For Team Members (First Clone):
 
 ```bash
-git clone https://github.com/your-org/fraudsentinel.git
-cd fraudsentinel
+git clone https://github.com/your-org/fraudsentinel_FINAL.git
+cd fraudsentinel_FINAL
 python -m venv venv
 venv\Scripts\activate
 pip install -r requirements.txt
@@ -536,7 +536,7 @@ python demo.py
 
 **Option C — Live dashboard:**
 ```bash
-open dashboard/index.html
+open frontend/public/index.html
 ```
 
 **Demo prompts to try in the ADK UI:**
@@ -552,12 +552,14 @@ Investigate transaction T-FR1 for user u003. Check device dev_ring_001 for fraud
 
 ## ☁️ Deploying to Google Cloud Run
 
-### Why two services?
+### Architecture: Backend + Frontend
+
+Two Cloud Run services work together:
 
 | Service | What it does |
 |---------|-------------|
-| `fraudsentinel-mcp-elastic` | Wraps `@elastic/mcp-server-elasticsearch` as an HTTP endpoint. Cloud Run containers can't spawn `npx` child processes reliably, so we run the MCP server separately. |
-| `fraudsentinel-orchestrator` | Runs the ADK orchestrator + all 5 agents via `adk api_server`. |
+| **Backend (fraudsentinel-backend)** | Python FastAPI service running all agents, MCP tools, and API endpoints for fraud detection |
+| **Frontend (fraudsentinel-frontend)** | Node.js Express server serving `frontend/public/index.html` dashboard + API calls to backend |
 
 ### Deploy Step 1 — Set up your Google Cloud project
 
@@ -573,63 +575,87 @@ gcloud config set project YOUR_PROJECT_ID
 gcloud config get-value project
 ```
 
-### Deploy Step 2 — Store secrets in Secret Manager
+### Deploy Step 2 — Create secrets in Google Secret Manager
+
+See [deploy steps.txt](deploy%20steps.txt) for exact commands:
 
 ```bash
-chmod +x deploy/setup_secrets.sh
-./deploy/setup_secrets.sh
-# It will prompt for GOOGLE_API_KEY, ELASTICSEARCH_URL, ELASTICSEARCH_API_KEY
+# Create each secret
+gcloud secrets create GOOGLE_API_KEY --replication-policy="automatic"
+echo -n "your-actual-key" | gcloud secrets versions add GOOGLE_API_KEY --data-file=-
+
+gcloud secrets create ELASTICSEARCH_URL --replication-policy="automatic"
+echo -n "https://your-url" | gcloud secrets versions add ELASTICSEARCH_URL --data-file=-
+
+gcloud secrets create ELASTICSEARCH_API_KEY --replication-policy="automatic"
+echo -n "your-actual-key" | gcloud secrets versions add ELASTICSEARCH_API_KEY --data-file=-
 ```
 
-### Deploy Step 3 — Deploy everything
+### Deploy Step 3 — Build and Deploy with Cloud Build
+
+Use cloudbuild.yaml to build both backend and frontend images:
 
 ```bash
-chmod +x deploy/deploy.sh
-./deploy/deploy.sh
+gcloud builds submit . --config=cloudbuild.yaml --project=YOUR_PROJECT_ID
 ```
 
-This script will:
-1. Enable required Google Cloud APIs
-2. Create an Artifact Registry Docker repo
-3. Build and push the MCP server Docker image
-4. Deploy MCP server to Cloud Run (private, authenticated)
-5. Build and push the orchestrator Docker image
-6. Deploy orchestrator to Cloud Run (public endpoint)
+This will:
+1. Build backend Docker image (Dockerfile)
+2. Build frontend Docker image (frontend/Dockerfile)
+3. Push both to Artifact Registry
+4. Deploy to Cloud Run
 
-At the end you'll see:
-```
-✅  FraudSentinel deployed!
-   Orchestrator : https://fraudsentinel-orchestrator-xxx-uc.a.run.app
-   MCP Server   : https://fraudsentinel-mcp-elastic-xxx-uc.a.run.app
-```
+Full deployment walkthrough: See [deploy.md](deploy.md)
 
-### Deploy Step 4 — Test it
+### Deploy Step 4 — Verify Deployment
 
 ```bash
-curl -X POST https://fraudsentinel-orchestrator-xxx-uc.a.run.app/run \
-  -H 'Content-Type: application/json' \
-  -d '{"message": "Investigate transaction T-ATO1 for user u001"}'
+# Check backend service
+curl https://fraudsentinel-backend-XXXX.us-central1.run.app/api/stats
+
+# Check frontend dashboard
+curl https://fraudsentinel-frontend-XXXX.us-central1.run.app/health
 ```
+
+Once deployed:
+- **Frontend Dashboard**: Visit frontend URL in browser → frontend/public/index.html served by Node.js
+- **Backend API**: All agents + MCP tools available via REST endpoints
 
 ---
 
-## 🔍 How the Elastic MCP Server Works
+## 🌐 Frontend Dashboard
 
-The MCP (Model Context Protocol) server gives the orchestrator **direct Elasticsearch access** for ad-hoc queries — in addition to the typed tools each sub-agent uses.
+The frontend runs as a Node.js Express server serving the dashboard at `frontend/public/index.html`.
 
-**Locally:** The orchestrator spawns `npx @elastic/mcp-server-elasticsearch` as a child process. Communication is via stdin/stdout (stdio transport).
-
-**On Cloud Run:** The orchestrator calls the deployed `fraudsentinel-mcp-elastic` service over HTTP (SSE transport). The MCP server runs permanently and handles JSON-RPC 2.0 requests.
-
-**To call the MCP server directly:**
+**Local Development:**
 ```bash
-# Health check
-curl https://fraudsentinel-mcp-elastic-xxx-uc.a.run.app/health
+cd frontend
+npm install
+node server.js
+# Dashboard available at http://localhost:3000
+```
 
-# JSON-RPC call (list available tools)
-curl -X POST https://fraudsentinel-mcp-elastic-xxx-uc.a.run.app/mcp \
-  -H 'Content-Type: application/json' \
-  -d '{"jsonrpc":"2.0","method":"tools/list","id":1}'
+**Deployed:**
+- Frontend served from Cloud Run at the deployed frontend URL
+- Connects to backend via `BACKEND_URL` environment variable
+- Real-time fraud monitoring and case management interface
+
+---
+
+## 🔍 Elasticsearch MCP Integration
+
+The MCP (Model Context Protocol) server provides the orchestrator **direct Elasticsearch access** for ad-hoc queries in addition to typed tools each sub-agent uses.
+
+**Locally:** The MCP server is started via `mcp_elastic_server/server.py` and runs on port 8000.
+
+**Deployed:** The MCP server runs as part of the backend service on Cloud Run. All Elasticsearch queries go through:
+- Named agents for structured fraud detection
+- Direct MCP calls for complex ad-hoc queries
+
+**To test locally:**
+```bash
+python mcp_elastic_server/server.py
+# Server runs on http://localhost:8000
 ```
 
 ---
