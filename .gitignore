@@ -1,0 +1,100 @@
+# ========================================
+# SECRETS & ENVIRONMENT (CRITICAL)
+# ========================================
+.env
+.env.local
+.env.*.local
+secrets/
+credentials.json
+*.key
+*.pem
+secret*
+token*
+
+# ========================================
+# Python Virtual Environments
+# ========================================
+.venv/
+venv/
+env/
+ENV/
+*.egg-info/
+dist/
+build/
+
+# ========================================
+# Python Cache
+# ========================================
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.pytest_cache/
+.coverage
+htmlcov/
+
+# ========================================
+# Node/Frontend
+# ========================================
+node_modules/
+npm-debug.log
+yarn-error.log
+.next/
+build/
+dist/
+
+# ========================================
+# IDE & Editor
+# ========================================
+.vscode/
+.idea/
+*.swp
+*.swo
+*.sublime-project
+*.sublime-workspace
+*.iml
+*.iws
+.project
+.classpath
+
+# ========================================
+# OS
+# ========================================
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# ========================================
+# Logs
+# ========================================
+*.log
+logs/
+
+# ========================================
+# Temporary Files
+# ========================================
+*.tmp
+*.bak
+*.swp
+*~
+.tmp/
+
+# ========================================
+# Google Cloud
+# ========================================
+.gcloud/
+*.gz
+
+# ========================================
+# Docker
+# ========================================
+.docker/
+docker-compose.override.yml
+backend-service.yaml
+update_summary.md
+

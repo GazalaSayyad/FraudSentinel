@@ -1,0 +1,936 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>FraudSentinel — Live Dashboard</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+:root{
+  --bg:#0a0e1a;--surface:#111827;--border:#1f2937;
+  --accent:#06b6d4;--danger:#ef4444;--warn:#f59e0b;
+  --ok:#10b981;--text:#f1f5f9;--muted:#64748b;--purple:#8b5cf6;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font-family:'SF Mono','Fira Code',monospace;font-size:13px;min-height:100vh}
+
+/* ── header ── */
+header{display:flex;align-items:center;justify-content:space-between;padding:12px 24px;
+  background:var(--surface);border-bottom:1px solid var(--border);position:sticky;top:0;z-index:100}
+.logo{display:flex;align-items:center;gap:10px;font-size:16px;font-weight:700;color:var(--accent);letter-spacing:1px}
+.logo svg{width:28px;height:28px}
+.badge{font-size:10px;background:var(--accent);color:#000;padding:2px 8px;border-radius:99px;font-weight:700}
+.status-bar{display:flex;align-items:center;gap:16px}
+.status-dot{width:8px;height:8px;border-radius:50%;background:var(--ok);animation:pulse 2s infinite}
+.status-dot.err{background:var(--danger)}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
+
+/* ── tabs ── */
+.tabs{display:flex;gap:0;padding:0 24px;background:var(--surface);border-bottom:1px solid var(--border)}
+.tab{padding:10px 20px;cursor:pointer;font-size:12px;color:var(--muted);border-bottom:2px solid transparent;transition:all .2s}
+.tab.active{color:var(--accent);border-bottom-color:var(--accent)}
+.tab-panel{display:none}.tab-panel.active{display:block}
+
+/* ── grid ── */
+main{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;padding:20px 24px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:18px}
+.card-title{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:1px;margin-bottom:12px}
+.span-2{grid-column:span 2}.span-3{grid-column:span 3}.span-4{grid-column:span 4}
+
+/* ── KPIs ── */
+.kpi-val{font-size:34px;font-weight:700;line-height:1}
+.kpi-sub{font-size:11px;color:var(--muted);margin-top:6px}
+.kpi-red{color:var(--danger)}.kpi-amber{color:var(--warn)}.kpi-green{color:var(--ok)}.kpi-cyan{color:var(--accent)}
+
+/* ── agents ── */
+.agent-net{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+.agent-card{padding:12px;border-radius:10px;border:1px solid var(--border);text-align:center;transition:all .3s}
+.agent-card.active{border-color:var(--accent);box-shadow:0 0 14px rgba(6,182,212,.35)}
+.agent-icon{font-size:22px;margin-bottom:6px}
+.agent-name{font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px}
+.agent-status{font-size:10px;margin-top:4px}
+.a2a-badge{display:inline-block;margin-top:6px;padding:2px 8px;border-radius:99px;
+  font-size:9px;background:rgba(139,92,246,.2);color:var(--purple);border:1px solid var(--purple)}
+
+/* ── pipeline ── */
+.pipeline{display:flex;align-items:center;margin-top:8px}
+.pipe-step{flex:1;text-align:center;padding:6px 4px;font-size:10px;border:1px solid var(--border);background:var(--bg)}
+.pipe-step.done{background:rgba(16,185,129,.1);border-color:var(--ok);color:var(--ok)}
+.pipe-step.active{background:rgba(6,182,212,.1);border-color:var(--accent);color:var(--accent);animation:pulse 1s infinite}
+.pipe-step.a2a{background:rgba(139,92,246,.1);border-color:var(--purple);color:var(--purple)}
+.pipe-step:first-child{border-radius:6px 0 0 6px}.pipe-step:last-child{border-radius:0 6px 6px 0}
+
+/* ── feeds ── */
+.scrollbox{overflow-y:auto}
+.scrollbox::-webkit-scrollbar{width:4px}
+.scrollbox::-webkit-scrollbar-thumb{background:var(--border);border-radius:4px}
+
+.log-entry{padding:9px 12px;border-radius:8px;border-left:3px solid;font-size:12px;line-height:1.5;margin-bottom:6px}
+.log-entry.SENTINEL{border-color:var(--accent);background:rgba(6,182,212,.05)}
+.log-entry.PROFILER{border-color:var(--purple);background:rgba(139,92,246,.05)}
+.log-entry.INVESTIGATOR{border-color:var(--warn);background:rgba(245,158,11,.05)}
+.log-entry.EXECUTOR{border-color:var(--danger);background:rgba(239,68,68,.05)}
+.log-entry.REPORTER{border-color:var(--ok);background:rgba(16,185,129,.05)}
+.log-entry.ORCHESTRATOR{border-color:var(--text);background:rgba(241,245,249,.03)}
+.log-entry.A2A{border-color:var(--purple);background:rgba(139,92,246,.08)}
+
+.tx-row{display:grid;grid-template-columns:110px 1fr 90px 90px;gap:8px;align-items:center;
+  padding:8px 12px;border-radius:8px;border:1px solid var(--border);
+  background:rgba(255,255,255,.02);font-size:12px;margin-bottom:4px;cursor:pointer;transition:all .2s}
+.tx-row:hover{border-color:var(--accent);background:rgba(6,182,212,.05)}
+.tx-row.fraud{border-color:rgba(239,68,68,.35);background:rgba(239,68,68,.04)}
+.tx-row.live-new{animation:slideIn .4s ease}
+@keyframes slideIn{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:translateY(0)}}
+
+.severity{display:inline-block;padding:2px 7px;border-radius:99px;font-size:10px;font-weight:700}
+.sev-CRITICAL{background:rgba(239,68,68,.2);color:var(--danger)}
+.sev-HIGH{background:rgba(245,158,11,.2);color:var(--warn)}
+.sev-MEDIUM{background:rgba(6,182,212,.2);color:var(--accent)}
+.sev-LOW{background:rgba(16,185,129,.2);color:var(--ok)}
+.sev-CLEAR{background:rgba(100,116,139,.15);color:var(--muted)}
+
+/* ── cases table ── */
+.cases-table{width:100%;border-collapse:collapse;font-size:12px}
+.cases-table th{color:var(--muted);text-transform:uppercase;font-size:10px;letter-spacing:1px;
+  padding:6px 10px;border-bottom:1px solid var(--border);text-align:left}
+.cases-table td{padding:9px 10px;border-bottom:1px solid rgba(255,255,255,.03)}
+.cases-table tr:last-child td{border-bottom:none}
+.cases-table tr.clickable{cursor:pointer;transition:background .15s}
+.cases-table tr.clickable:hover td{background:rgba(6,182,212,.04)}
+.risk-bar-wrap{background:var(--bg);border-radius:99px;height:6px;width:80px}
+.risk-bar{height:6px;border-radius:99px;transition:width .5s}
+
+/* ── chart ── */
+canvas{max-height:200px}
+
+/* ── score bars ── */
+.score-bar-row{display:flex;align-items:center;gap:10px;margin:6px 0}
+.score-bar-label{width:110px;font-size:11px;color:var(--muted)}
+.score-bar-track{flex:1;background:var(--bg);border-radius:99px;height:8px}
+.score-bar-fill{height:8px;border-radius:99px;transition:width .6s}
+.score-bar-val{width:38px;text-align:right;font-size:12px;font-weight:700}
+
+/* ── analyst chat ── */
+.chat-messages{overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding:12px;
+  background:var(--bg);border-radius:10px;border:1px solid var(--border)}
+.chat-messages::-webkit-scrollbar{width:4px}
+.chat-messages::-webkit-scrollbar-thumb{background:var(--border);border-radius:4px}
+.msg{max-width:88%;padding:10px 14px;border-radius:10px;font-size:12px;line-height:1.7}
+.msg.user{align-self:flex-end;background:rgba(6,182,212,.15);border:1px solid rgba(6,182,212,.3);color:var(--text)}
+.msg.bot{align-self:flex-start;background:var(--surface);border:1px solid var(--border);color:var(--text)}
+.msg.bot.action{border-color:rgba(16,185,129,.4);background:rgba(16,185,129,.06)}
+.msg.thinking{color:var(--muted);font-style:italic;background:transparent;border:none;padding:6px 0}
+.chat-input-row{display:flex;gap:8px}
+.chat-input{flex:1;background:var(--surface);border:1px solid var(--border);border-radius:8px;
+  padding:10px 14px;color:var(--text);font-family:inherit;font-size:12px;outline:none}
+.chat-input:focus{border-color:var(--accent)}
+.chat-send{padding:10px 18px;background:var(--accent);color:#000;border:none;border-radius:8px;
+  cursor:pointer;font-weight:700;font-size:12px;transition:opacity .2s}
+.chat-send:hover{opacity:.85}
+.chat-send:disabled{opacity:.4;cursor:not-allowed}
+.suggestion-chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:4px}
+.chip{padding:5px 12px;border:1px solid var(--border);border-radius:99px;font-size:11px;
+  color:var(--muted);cursor:pointer;transition:all .2s;line-height:1.4}
+.chip:hover{border-color:var(--accent);color:var(--accent);background:rgba(6,182,212,.06)}
+.chip.action-chip{border-color:rgba(239,68,68,.3);color:var(--danger)}
+.chip.action-chip:hover{border-color:var(--danger);background:rgba(239,68,68,.06)}
+
+
+/* ── explainability modal ── */
+.modal-backdrop{display:none;position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:200;
+  align-items:center;justify-content:center}
+.modal-backdrop.open{display:flex}
+.modal{background:var(--surface);border:1px solid var(--border);border-radius:14px;
+  padding:28px;max-width:600px;width:90%;max-height:80vh;overflow-y:auto;position:relative}
+.modal::-webkit-scrollbar{width:4px}
+.modal::-webkit-scrollbar-thumb{background:var(--border)}
+.modal-close{position:absolute;top:16px;right:16px;background:none;border:none;
+  color:var(--muted);cursor:pointer;font-size:18px}
+.modal-close:hover{color:var(--text)}
+.factor-row{display:flex;align-items:flex-start;gap:10px;padding:8px 0;
+  border-bottom:1px solid rgba(255,255,255,.04)}
+.factor-row:last-child{border-bottom:none}
+.factor-icon{font-size:16px;width:24px;flex-shrink:0}
+.factor-detail{flex:1;font-size:12px;line-height:1.5}
+.factor-risk{font-size:11px;font-weight:700}
+.timeline-item{padding:6px 10px;border-left:2px solid var(--border);margin-left:8px;margin-bottom:4px;font-size:11px;color:var(--muted)}
+.timeline-item.fraud{border-left-color:var(--danger);color:var(--text)}
+
+.empty{color:var(--muted);text-align:center;padding:20px;font-size:12px}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+    </svg>
+    FraudSentinel <span class="badge">LIVE</span>
+  </div>
+  <div class="status-bar">
+    <div style="display:flex;align-items:center;gap:6px;font-size:11px">
+      <div class="status-dot" id="conn-dot"></div>
+      <span id="conn-status" style="color:var(--ok)">Connecting…</span>
+    </div>
+    <span id="clock" style="color:var(--muted);font-size:11px"></span>
+    <span style="color:var(--muted);font-size:11px">ADK · A2A · MCP · Gemini 2.5 · Elasticsearch</span>
+  </div>
+</header>
+
+<div class="tabs">
+  <div class="tab active" onclick="switchTab('overview')">📊 Overview</div>
+  <div class="tab" onclick="switchTab('transactions')">📡 Transactions</div>
+  <div class="tab" onclick="switchTab('cases')">📁 Cases</div>
+  <div class="tab" onclick="switchTab('chat')">💬 Analyst Chat</div>
+</div>
+
+<!-- ══════════ OVERVIEW TAB ══════════ -->
+<div id="tab-overview" class="tab-panel active">
+<main>
+  <!-- KPIs -->
+  <div class="card">
+    <div class="card-title">⚡ Transactions</div>
+    <div class="kpi-val kpi-cyan" id="kpi-total">—</div>
+    <div class="kpi-sub" id="kpi-total-sub">Loading…</div>
+  </div>
+  <div class="card">
+    <div class="card-title">🚨 Fraud Detected</div>
+    <div class="kpi-val kpi-red" id="kpi-fraud">—</div>
+    <div class="kpi-sub" id="kpi-fraud-pct">—</div>
+  </div>
+  <div class="card">
+    <div class="card-title">💰 Amount Protected</div>
+    <div class="kpi-val kpi-green" id="kpi-protected">—</div>
+    <div class="kpi-sub">From confirmed fraud</div>
+  </div>
+  <div class="card">
+    <div class="card-title">📁 Open Cases</div>
+    <div class="kpi-val kpi-amber" id="kpi-cases">—</div>
+    <div class="kpi-sub" id="kpi-cases-sub">—</div>
+  </div>
+
+  <!-- Agent Network -->
+  <div class="card span-4">
+    <div class="card-title">🤖 Multi-Agent Network — Google ADK + A2A Protocol</div>
+    <div class="agent-net">
+      <div class="agent-card" id="ag-orchestrator">
+        <div class="agent-icon">🧠</div>
+        <div class="agent-name">Orchestrator</div>
+        <div class="agent-status" style="color:var(--accent)">Decision Engine</div>
+      </div>
+      <div class="agent-card" id="ag-sentinel">
+        <div class="agent-icon">🔍</div>
+        <div class="agent-name">Tx Sentinel</div>
+        <div class="agent-status" style="color:var(--muted)">Velocity · Card Testing</div>
+      </div>
+      <div class="agent-card" id="ag-profiler">
+        <div class="agent-icon">👤</div>
+        <div class="agent-name">Beh. Profiler</div>
+        <div class="agent-status" style="color:var(--muted)">ATO · Deviation</div>
+      </div>
+      <div class="agent-card" id="ag-investigator">
+        <div class="agent-icon">🕵️</div>
+        <div class="agent-name">Net. Investigator</div>
+        <div class="agent-status" style="color:var(--muted)">Rings · IP · Device</div>
+      </div>
+      <div class="agent-card" id="ag-compliance">
+        <div class="agent-icon">⚖️</div>
+        <div class="agent-name">Compliance (A2A)</div>
+        <div class="agent-status" style="color:var(--purple)">SAR · FinCEN · OFAC</div>
+        <div class="a2a-badge">A2A Peer</div>
+      </div>
+    </div>
+    <div style="margin-top:12px">
+      <div style="font-size:10px;color:var(--muted);margin-bottom:6px;text-transform:uppercase;letter-spacing:1px">Detection Pipeline</div>
+      <div class="pipeline">
+        <div class="pipe-step done" id="pipe-1">1. Ingest</div>
+        <div class="pipe-step done" id="pipe-2">2. Velocity</div>
+        <div class="pipe-step done" id="pipe-3">3. Behaviour</div>
+        <div class="pipe-step done" id="pipe-4">4. Network</div>
+        <div class="pipe-step done" id="pipe-5">5. Decision</div>
+        <div class="pipe-step done" id="pipe-6">6. Action</div>
+        <div class="pipe-step a2a"  id="pipe-7">7. A2A SAR</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Live Stream Feed -->
+  <div class="card span-2">
+    <div class="card-title">📡 Live Transaction Stream <span id="stream-status" style="font-size:10px;color:var(--ok)">● SSE</span></div>
+    <div class="scrollbox" style="height:280px" id="tx-live">
+      <div class="empty">Starting live stream…</div>
+    </div>
+  </div>
+
+  <!-- Agent Log -->
+  <div class="card span-2">
+    <div class="card-title">📋 Agent Activity Log <span id="log-count" style="color:var(--muted);font-size:10px"></span></div>
+    <div class="scrollbox" style="height:280px" id="agent-log">
+      <div class="empty">Run demo.py to see agent activity</div>
+    </div>
+  </div>
+
+  <!-- Charts -->
+  <div class="card span-2">
+    <div class="card-title">📊 Fraud Type Breakdown</div>
+    <canvas id="fraudTypeChart"></canvas>
+  </div>
+  <div class="card span-2">
+    <div class="card-title">📈 Risk Score Distribution</div>
+    <canvas id="riskHistChart"></canvas>
+  </div>
+
+  <!-- Alerts -->
+  <div class="card span-2">
+    <div class="card-title">🔔 Active Alerts <span id="alert-count" style="color:var(--muted);font-size:10px"></span></div>
+    <div class="scrollbox" style="height:240px" id="alert-strip">
+      <div class="empty">No alerts yet — ask the agent to investigate a transaction</div>
+    </div>
+  </div>
+
+  <!-- Latest case score breakdown -->
+  <div class="card span-2">
+    <div class="card-title">🎯 Latest Case — Score Breakdown</div>
+    <div id="score-breakdown"><div class="empty">No cases yet</div></div>
+  </div>
+</main>
+</div>
+
+<!-- ══════════ TRANSACTIONS TAB ══════════ -->
+<div id="tab-transactions" class="tab-panel">
+<main>
+  <div class="card span-4">
+    <div class="card-title">📡 All Transactions — click any row to explain</div>
+    <div class="scrollbox" style="height:520px" id="tx-all">
+      <div class="empty">Loading…</div>
+    </div>
+  </div>
+</main>
+</div>
+
+<!-- ══════════ CASES TAB ══════════ -->
+<div id="tab-cases" class="tab-panel">
+<main>
+  <div class="card span-4">
+    <div class="card-title">📁 Fraud Investigation Cases — click any row to explain</div>
+    <table class="cases-table" id="cases-table">
+      <thead><tr>
+        <th>Case ID</th><th>User</th><th>Fraud Type</th><th>Risk Score</th>
+        <th>Amount at Risk</th><th>Transactions</th><th>Status</th><th>SAR</th>
+      </tr></thead>
+      <tbody id="cases-body"><tr><td colspan="8" class="empty">Ask the agent to investigate — e.g. "Investigate T-ATO1 for user u001"</td></tr></tbody>
+    </table>
+  </div>
+</main>
+</div>
+
+<!-- ══════════ CHAT TAB ══════════ -->
+<div id="tab-chat" class="tab-panel">
+<main>
+  <div class="card span-4" style="padding:0;overflow:hidden">
+
+    <!-- Chat header -->
+    <div style="padding:16px 20px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between">
+      <div>
+        <div style="font-size:13px;font-weight:700;color:var(--text)">🤖 FraudSentinel Agent</div>
+        <div style="font-size:11px;color:var(--muted);margin-top:2px">Full 5-agent pipeline · ADK · Gemini 2.5 Flash · Elasticsearch</div>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px">
+        <div id="agent-running-badge" style="display:none;align-items:center;gap:6px;
+          background:rgba(6,182,212,.12);border:1px solid rgba(6,182,212,.3);
+          border-radius:99px;padding:4px 12px;font-size:11px;color:var(--accent)">
+          <span class="status-dot" style="width:6px;height:6px"></span>
+          <span id="agent-stage-label">Agents running…</span>
+        </div>
+        <div id="agent-idle-badge" style="display:flex;align-items:center;gap:6px;
+          background:rgba(16,185,129,.08);border:1px solid rgba(16,185,129,.2);
+          border-radius:99px;padding:4px 12px;font-size:11px;color:var(--ok)">
+          ● Ready
+        </div>
+      </div>
+    </div>
+
+    <!-- Pipeline progress bar (hidden when idle) -->
+    <div id="pipeline-bar" style="display:none;padding:10px 20px;border-bottom:1px solid var(--border);background:rgba(6,182,212,.04)">
+      <div style="font-size:10px;color:var(--muted);margin-bottom:6px;text-transform:uppercase;letter-spacing:1px">Detection Pipeline</div>
+      <div style="display:flex;gap:4px">
+        <div class="pipe-step" id="cp-1">1 · Ingest</div>
+        <div class="pipe-step" id="cp-2">2 · Velocity</div>
+        <div class="pipe-step" id="cp-3">3 · Behaviour</div>
+        <div class="pipe-step" id="cp-4">4 · Network</div>
+        <div class="pipe-step" id="cp-5">5 · Decision</div>
+        <div class="pipe-step" id="cp-6">6 · Action</div>
+        <div class="pipe-step" id="cp-7">7 · A2A SAR</div>
+      </div>
+      <div id="pipeline-eta" style="font-size:10px;color:var(--muted);margin-top:6px">Initialising agents…</div>
+    </div>
+
+    <!-- Suggestion chips -->
+    <div style="padding:12px 20px 0">
+      <div style="font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:1px;margin-bottom:8px">Try asking</div>
+      <div class="suggestion-chips" id="chips"></div>
+    </div>
+
+    <!-- Messages -->
+    <div class="chat-messages" id="chat-messages" style="margin:12px 20px;height:380px">
+      <div class="msg bot">
+        👋 Hi! I'm the <strong>FraudSentinel orchestrator</strong> — backed by 5 specialist agents and live Elasticsearch data.<br><br>
+        Ask me to <strong>investigate any transaction</strong> and I'll run the full pipeline: velocity check, behavioural profiling, network analysis, automated actions, and A2A compliance reporting.<br><br>
+        Or ask questions about existing cases and alerts. Results appear in the other tabs in real time.
+      </div>
+    </div>
+
+    <!-- Input -->
+    <div style="padding:0 20px 16px">
+      <div class="chat-input-row">
+        <input class="chat-input" id="chat-input"
+          placeholder="e.g. Investigate T-ATO1 for user u001 — suspected account takeover, run full pipeline"
+          onkeydown="if(event.key==='Enter'&&!event.shiftKey)sendChat()"/>
+        <button class="chat-send" id="chat-send" onclick="sendChat()">Send ▶</button>
+      </div>
+      <div style="font-size:10px;color:var(--muted);margin-top:6px">
+        Investigation prompts run all 5 agents (~30–60s) · Q&A about existing data is instant
+      </div>
+    </div>
+
+  </div>
+</main>
+</div>
+
+<!-- ══════════ EXPLAIN MODAL ══════════ -->
+<div class="modal-backdrop" id="explain-modal">
+  <div class="modal">
+    <button class="modal-close" onclick="closeModal()">✕</button>
+    <div id="modal-content"><div class="empty">Loading…</div></div>
+  </div>
+</div>
+
+<script>
+const API = 'http://localhost:8080';
+const POLL_MS = 5000;
+
+// ── Clock ──────────────────────────────────────────────────────────────────
+setInterval(()=>{ document.getElementById('clock').textContent = new Date().toLocaleTimeString(); }, 1000);
+
+// ── Tabs ───────────────────────────────────────────────────────────────────
+function switchTab(name) {
+  document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
+  document.querySelectorAll('.tab-panel').forEach(p=>p.classList.remove('active'));
+  event.target.classList.add('active');
+  document.getElementById('tab-'+name).classList.add('active');
+}
+
+// ── Charts ─────────────────────────────────────────────────────────────────
+const fraudTypeChart = new Chart(document.getElementById('fraudTypeChart'), {
+  type:'doughnut',
+  data:{labels:[],datasets:[{data:[],backgroundColor:['#ef4444','#f59e0b','#8b5cf6','#10b981','#06b6d4'],borderColor:'#111827',borderWidth:3,hoverOffset:6}]},
+  options:{responsive:true,maintainAspectRatio:true,cutout:'65%',
+    plugins:{legend:{labels:{color:'#94a3b8',font:{size:11}}}}}
+});
+const riskHistChart = new Chart(document.getElementById('riskHistChart'), {
+  type:'bar',
+  data:{labels:['0.0-0.2','0.2-0.4','0.4-0.6','0.6-0.8','0.8-0.95','0.95-1.0'],
+    datasets:[{label:'Transactions',data:[0,0,0,0,0,0],backgroundColor:['#10b981','#10b981','#f59e0b','#f59e0b','#ef4444','#ef4444'],borderRadius:6,borderSkipped:false}]},
+  options:{responsive:true,maintainAspectRatio:true,
+    plugins:{legend:{display:false}},
+    scales:{x:{ticks:{color:'#64748b',font:{size:10}},grid:{color:'#1f2937'}},
+            y:{ticks:{color:'#64748b'},grid:{color:'#1f2937'},beginAtZero:true}}}
+});
+
+// ── Helpers ────────────────────────────────────────────────────────────────
+const fmtAmt = v => '$'+Number(v).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+const fmtTime = iso => { try{return new Date(iso).toLocaleTimeString()}catch{return iso||'—'} };
+const riskColor = r => r>.9?'var(--danger)':r>.7?'var(--warn)':r>.5?'var(--accent)':'var(--ok)';
+const sevClass = s => ({'CRITICAL':'sev-CRITICAL','HIGH':'sev-HIGH','MEDIUM':'sev-MEDIUM','LOW':'sev-LOW'}[s]||'sev-CLEAR');
+function txSev(tx) {
+  if(!tx.fraud) return {cls:'sev-CLEAR',label:'CLEAR'};
+  const r=tx.risk_score||0;
+  return r>.9?{cls:'sev-CRITICAL',label:'CRITICAL'}:r>.7?{cls:'sev-HIGH',label:'HIGH'}:r>.5?{cls:'sev-MEDIUM',label:'MEDIUM'}:{cls:'sev-LOW',label:'LOW'};
+}
+function setConnected(ok,msg='') {
+  document.getElementById('conn-dot').className='status-dot'+(ok?'':' err');
+  const s=document.getElementById('conn-status');
+  s.style.color=ok?'var(--ok)':'var(--danger)';
+  s.textContent=ok?'Live — '+new Date().toLocaleTimeString():'Offline — '+msg;
+}
+
+// ── Agent pulse ────────────────────────────────────────────────────────────
+const AGENT_IDS={ORCHESTRATOR:'ag-orchestrator',SENTINEL:'ag-sentinel',PROFILER:'ag-profiler',INVESTIGATOR:'ag-investigator',COMPLIANCE:'ag-compliance',A2A:'ag-compliance'};
+let _cycleIdx=0;
+const _cycleKeys=Object.keys(AGENT_IDS);
+setInterval(()=>{ 
+  Object.values(AGENT_IDS).forEach(id=>document.getElementById(id)?.classList.remove('active'));
+  const id=AGENT_IDS[_cycleKeys[_cycleIdx%_cycleKeys.length]];
+  if(id) document.getElementById(id).classList.add('active');
+  _cycleIdx++;
+},1800);
+
+// ── Render functions ───────────────────────────────────────────────────────
+function renderKPIs(kpi) {
+  document.getElementById('kpi-total').textContent=kpi.total_transactions;
+  document.getElementById('kpi-total-sub').textContent=kpi.fraud_rate+'% fraud rate';
+  document.getElementById('kpi-fraud').textContent=kpi.fraud_detected;
+  document.getElementById('kpi-fraud-pct').textContent=kpi.fraud_rate+'% of all transactions';
+  document.getElementById('kpi-protected').textContent=fmtAmt(kpi.amount_protected);
+  document.getElementById('kpi-cases').textContent=kpi.open_cases;
+  document.getElementById('kpi-cases-sub').textContent=kpi.total_cases+' total · '+kpi.total_alerts+' alerts';
+}
+
+function renderLog(entries) {
+  const log=document.getElementById('agent-log');
+  document.getElementById('log-count').textContent='('+entries.length+')';
+  if(!entries.length){log.innerHTML='<div class="empty">No agent activity yet</div>';return}
+  log.innerHTML='';
+  entries.forEach(e=>{
+    const d=document.createElement('div');
+    const isA2A=e.agent==='ORCHESTRATOR'&&e.msg.includes('A2A');
+    d.className='log-entry '+(isA2A?'A2A':e.agent);
+    d.innerHTML=`<span style="color:var(--muted);font-size:10px">${fmtTime(e.timestamp)}</span><br>
+      <span style="font-weight:700;font-size:11px">[${e.agent}]</span> ${e.msg}`;
+    log.appendChild(d);
+  });
+  log.scrollTop=log.scrollHeight;
+}
+
+function renderAlerts(alerts) {
+  const strip=document.getElementById('alert-strip');
+  document.getElementById('alert-count').textContent='('+alerts.length+')';
+  if(!alerts.length){strip.innerHTML='<div class="empty">No alerts yet</div>';return}
+  strip.innerHTML='';
+  alerts.slice(0,15).forEach(a=>{
+    const d=document.createElement('div');
+    d.className='log-entry '+(a.severity==='CRITICAL'||a.severity==='HIGH'?'EXECUTOR':'SENTINEL');
+    d.style.marginBottom='6px';
+    d.innerHTML=`<span class="severity ${sevClass(a.severity)}">${a.severity}</span>
+      <strong style="margin-left:8px">${a.id}</strong>
+      <span style="color:var(--muted);margin-left:8px;font-size:10px">${fmtTime(a.timestamp)}</span><br>
+      <span style="color:var(--muted)">${(a.desc||'').slice(0,100)}</span>`;
+    strip.appendChild(d);
+  });
+}
+
+function renderScoreBreakdown(cases) {
+  const el=document.getElementById('score-breakdown');
+  if(!cases.length){el.innerHTML='<div class="empty">No cases yet</div>';return}
+  const c=cases[0];
+  const bar=(label,val,color)=>`
+    <div class="score-bar-row">
+      <div class="score-bar-label">${label}</div>
+      <div class="score-bar-track"><div class="score-bar-fill" style="width:${val*100}%;background:${color}"></div></div>
+      <div class="score-bar-val" style="color:${color}">${(val*100).toFixed(0)}%</div>
+    </div>`;
+  el.innerHTML=`
+    <div style="font-size:12px;color:var(--accent);font-weight:700;margin-bottom:10px">${c.id} — ${(c.fraud_type||'').replace(/_/g,' ')}</div>
+    ${bar('Velocity (25%)',c.velocity_score||0,'var(--accent)')}
+    ${bar('Behaviour (35%)',c.behavior_score||0,'var(--purple)')}
+    ${bar('Network (40%)',c.network_score||0,'var(--warn)')}
+    ${bar('Composite Risk',c.risk_score||0,riskColor(c.risk_score))}
+    <div style="margin-top:10px;font-size:11px;color:var(--muted)">${(c.summary||'').slice(0,120)}</div>
+    <div style="margin-top:6px">
+      <span class="a2a-badge">A2A</span>
+      <span style="font-size:11px;color:var(--purple);margin-left:6px">Compliance peer invoked for regulatory decision</span>
+    </div>`;
+}
+
+function makeTxRow(tx, clickable=true) {
+  const sev=txSev(tx);
+  const row=document.createElement('div');
+  row.className='tx-row'+(tx.fraud?' fraud':'')+(clickable?' live-new':'');
+  row.innerHTML=`
+    <span style="color:var(--muted);font-size:11px">${tx.id}</span>
+    <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${tx.merchant}">${tx.merchant}</span>
+    <span style="text-align:right;font-weight:700;color:${tx.fraud?'var(--danger)':'var(--ok)'}">${fmtAmt(tx.amount)}</span>
+    <span class="severity ${sev.cls}">${sev.label}</span>`;
+  if(clickable) row.onclick=()=>openExplain(tx.id);
+  return row;
+}
+
+function renderTxAll(txs) {
+  const el=document.getElementById('tx-all');
+  if(!txs.length){el.innerHTML='<div class="empty">No transactions yet</div>';return}
+  el.innerHTML='';
+  txs.forEach(tx=>el.appendChild(makeTxRow(tx,true)));
+}
+
+function renderCases(cases) {
+  const tbody=document.getElementById('cases-body');
+  if(!cases.length){tbody.innerHTML='<tr><td colspan="8" class="empty">Ask the agent to investigate — e.g. "Investigate T-ATO1 for user u001"</td></tr>';return}
+  tbody.innerHTML='';
+  cases.forEach(c=>{
+    const rc=riskColor(c.risk_score);
+    const sc=c.status==='SAR_FILED'?'var(--ok)':c.status==='OPEN'?'var(--warn)':'var(--muted)';
+    const tr=document.createElement('tr');
+    tr.className='clickable';
+    tr.onclick=()=>openExplain(c.id);
+    tr.innerHTML=`
+      <td style="color:var(--accent);font-weight:700">${c.id}</td>
+      <td>${c.user}</td>
+      <td><span style="background:rgba(139,92,246,.15);color:#a78bfa;padding:2px 8px;border-radius:99px;font-size:11px">${(c.fraud_type||'').replace(/_/g,' ')}</span></td>
+      <td><div style="display:flex;align-items:center;gap:8px">
+        <div class="risk-bar-wrap"><div class="risk-bar" style="width:${(c.risk_score||0)*100}%;background:${rc}"></div></div>
+        <span style="color:${rc}">${((c.risk_score||0)*100).toFixed(0)}%</span></div></td>
+      <td style="font-weight:700;color:var(--danger)">${fmtAmt(c.amount)}</td>
+      <td style="color:var(--muted);font-size:11px">${(c.tx_ids||[]).join(', ')||'—'}</td>
+      <td style="color:${sc}">${c.status}</td>
+      <td>${c.sar?`<span style="color:var(--ok)">✓ ${c.sar_ref||'Filed'}</span>`:'<span style="color:var(--muted)">Pending</span>'}</td>`;
+    tbody.appendChild(tr);
+  });
+}
+
+function renderCharts(ch) {
+  if(ch.fraud_type_labels&&ch.fraud_type_labels.length) {
+    fraudTypeChart.data.labels=ch.fraud_type_labels.map(l=>l.replace(/_/g,' '));
+    fraudTypeChart.data.datasets[0].data=ch.fraud_type_data;
+    fraudTypeChart.update();
+  }
+  if(ch.risk_hist&&ch.risk_hist.length) {
+    riskHistChart.data.datasets[0].data=ch.risk_hist;
+    riskHistChart.update();
+  }
+}
+
+// ── SSE Live Stream ────────────────────────────────────────────────────────
+let _sseSource=null;
+function connectStream() {
+  if(_sseSource) _sseSource.close();
+  _sseSource=new EventSource(API+'/api/stream');
+  _sseSource.onopen=()=>{ document.getElementById('stream-status').textContent='● SSE'; document.getElementById('stream-status').style.color='var(--ok)'; };
+  _sseSource.onmessage=e=>{
+    try{
+      const {type,data}=JSON.parse(e.data);
+      if(type==='transaction') pushLiveTx(data);
+    }catch{}
+  };
+  _sseSource.onerror=()=>{ document.getElementById('stream-status').textContent='○ reconnecting'; document.getElementById('stream-status').style.color='var(--warn)'; };
+}
+
+function pushLiveTx(tx) {
+  const feed=document.getElementById('tx-live');
+  if(feed.querySelector('.empty')) feed.innerHTML='';
+  const row=makeTxRow(tx,true);
+  row.classList.add('live-new');
+  feed.insertBefore(row,feed.firstChild);
+  // keep max 40 rows
+  while(feed.children.length>40) feed.removeChild(feed.lastChild);
+}
+
+// ── Poll /api/stats ────────────────────────────────────────────────────────
+async function pollStats() {
+  try{
+    const [sr,lr]=await Promise.all([fetch(API+'/api/stats'),fetch(API+'/api/log')]);
+    if(!sr.ok||!lr.ok) throw new Error(sr.status);
+    const stats=await sr.json(), log=await lr.json();
+    renderKPIs(stats.kpi);
+    renderTxAll(stats.transactions||[]);
+    renderAlerts(stats.alerts||[]);
+    renderCases(stats.cases||[]);
+    renderCharts(stats.charts||{});
+    renderLog(log.entries||[]);
+    renderScoreBreakdown(stats.cases||[]);
+    if(log.entries&&log.entries.length) {
+      const agent=(log.entries[0].agent||'').toUpperCase();
+      Object.values(AGENT_IDS).forEach(id=>document.getElementById(id)?.classList.remove('active'));
+      const id=AGENT_IDS[agent];
+      if(id) document.getElementById(id).classList.add('active');
+    }
+    setConnected(true);
+  }catch(err){
+    setConnected(false,'is uvicorn running on :8080?');
+  }
+}
+
+// ── Explainability Modal ───────────────────────────────────────────────────
+async function openExplain(itemId) {
+  document.getElementById('modal-content').innerHTML='<div class="empty">⏳ Fetching explanation…</div>';
+  document.getElementById('explain-modal').classList.add('open');
+  try{
+    const r=await fetch(API+'/api/explain/'+itemId);
+    const d=await r.json();
+    if(d.error){document.getElementById('modal-content').innerHTML=`<div class="empty">Error: ${d.error}</div>`;return}
+    renderExplainModal(d);
+  }catch(e){
+    document.getElementById('modal-content').innerHTML=`<div class="empty">Could not fetch explanation: ${e.message}</div>`;
+  }
+}
+
+function closeModal() { document.getElementById('explain-modal').classList.remove('open'); }
+document.getElementById('explain-modal').addEventListener('click',e=>{ if(e.target===e.currentTarget) closeModal(); });
+
+function renderExplainModal(d) {
+  const rc=riskColor(d.risk_score);
+  const decColor=d.decision==='BLOCKED'?'var(--danger)':d.decision==='FLAGGED'?'var(--warn)':'var(--ok)';
+  const factorIcons={
+    'Unusual amount':'💰','Unknown device':'📱','Unusual location':'📍',
+    'Unusual hour':'🕐','Unusual category':'🏪','High-risk IP range':'🌐'
+  };
+
+  let factorsHTML='';
+  (d.factors||[]).forEach(f=>{
+    const riskPct=Math.round((f.risk||0)*100);
+    const color=f.risk>.7?'var(--danger)':f.risk>.4?'var(--warn)':'var(--ok)';
+    factorsHTML+=`<div class="factor-row">
+      <div class="factor-icon">${factorIcons[f.factor]||'⚠️'}</div>
+      <div class="factor-detail">
+        <strong>${f.factor}</strong> <span style="color:var(--muted)">(weight: ${f.weight})</span><br>
+        <span>${f.detail}</span>
+      </div>
+      <div class="factor-risk" style="color:${color}">${riskPct}%</div>
+    </div>`;
+  });
+
+  let compHTML='';
+  if(d.components&&Object.keys(d.components).length) {
+    compHTML='<div style="margin-top:12px">';
+    Object.entries(d.components).forEach(([k,v])=>{
+      const color=v>.7?'var(--danger)':v>.4?'var(--warn)':'var(--ok)';
+      compHTML+=`<div class="score-bar-row">
+        <div class="score-bar-label" style="width:130px;font-size:11px;color:var(--muted)">${k.replace(/_/g,' ')}</div>
+        <div class="score-bar-track"><div class="score-bar-fill" style="width:${(v||0)*100}%;background:${color}"></div></div>
+        <div class="score-bar-val" style="color:${color};font-size:11px">${((v||0)*100).toFixed(0)}%</div>
+      </div>`;
+    });
+    compHTML+='</div>';
+  }
+
+  let timelineHTML='';
+  if((d.timeline||[]).length) {
+    timelineHTML='<div style="margin-top:14px"><div class="card-title" style="margin-bottom:8px">📅 Transaction Timeline (last 60 min)</div>';
+    d.timeline.forEach(t=>{
+      timelineHTML+=`<div class="timeline-item ${t.is_fraud?'fraud':''}">
+        ${fmtTime(t.timestamp)} — ${t.tx_id} — ${t.merchant} — ${fmtAmt(t.amount)} ${t.is_fraud?'🚨':'✓'}
+      </div>`;
+    });
+    timelineHTML+='</div>';
+  }
+
+  document.getElementById('modal-content').innerHTML=`
+    <div style="margin-bottom:16px">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
+        <span style="font-size:13px;font-weight:700;color:var(--accent)">${d.id}</span>
+        <span style="font-size:11px;background:rgba(255,255,255,.06);padding:3px 10px;border-radius:99px">${d.type?.toUpperCase()}</span>
+        <span class="severity" style="background:rgba(0,0,0,.3);color:${decColor};border:1px solid ${decColor}">${d.decision}</span>
+        <span style="font-size:13px;font-weight:700;color:${rc};margin-left:auto">${((d.risk_score||0)*100).toFixed(0)}% risk</span>
+      </div>
+      <div style="font-size:13px;font-weight:600;margin-bottom:8px">${d.headline}</div>
+      <div style="font-size:12px;line-height:1.7;color:var(--muted);padding:10px 14px;background:var(--bg);border-radius:8px;border-left:3px solid ${rc}">
+        ${d.plain_english}
+      </div>
+    </div>
+    ${factorsHTML?`<div style="margin-top:14px"><div class="card-title" style="margin-bottom:8px">⚠️ Risk Factors</div>${factorsHTML}</div>`:''}
+    ${compHTML?`<div style="margin-top:14px"><div class="card-title" style="margin-bottom:8px">📊 Component Scores</div>${compHTML}</div>`:''}
+    ${timelineHTML}`;
+}
+
+// ── Chat — detects intent and routes to orchestrator or analyst_agent ──────
+
+// Q&A chips (instant, analyst_agent)
+const QA_CHIPS = [
+  { label: 'Show all open cases', q: 'List all open fraud cases with their risk scores and status' },
+  { label: "Alice's spending pattern", q: "What is Alice's (u001) normal spending behaviour and profile?" },
+  { label: 'Card testing explained', q: 'Explain the card testing attack on Bob and show the micro-transaction evidence' },
+  { label: 'Fraud ring evidence', q: 'What evidence links users u003, u004, u005 as a fraud ring?' },
+  { label: 'Total amount protected', q: 'What is the total amount protected and how many fraud cases were filed?' },
+];
+
+// Investigation chips (full pipeline, orchestrator)
+const INVESTIGATE_CHIPS = [
+  { label: '🔓 Investigate ATO — Alice', q: 'Investigate transaction T-ATO1 for user u001. Suspected account takeover — user is normally in New York buying groceries, but this transaction is $2,499.99 electronics from Los Angeles at 3am on an unknown device. Run the full pipeline.' },
+  { label: '💳 Investigate card testing — Bob', q: 'Investigate transaction T-CT5 (the $4,999 jewelry purchase) for user u002. There appear to be micro-transactions T-CT1 through T-CT4 right before it. Analyse the full velocity pattern and card testing signature, then act.' },
+  { label: '🕸️ Investigate fraud ring — u003', q: 'Investigate transaction T-FR1 for user u003 — a $1,250 electronics purchase. Check device fingerprint dev_ring_001 and IP 185.220.101.45. Look for coordinated activity across multiple accounts. If a fraud ring is confirmed, open a single case covering all three users.' },
+];
+
+// Keywords that signal a full-pipeline investigation (not just a Q&A)
+const INVESTIGATE_KEYWORDS = [
+  'investigate', 'run the full', 'run full', 'full pipeline', 'check velocity',
+  'block', 'flag', 'open a case', 'file sar', 'run pipeline', 'analyse', 'analyze',
+];
+
+function isInvestigation(q) {
+  const lower = q.toLowerCase();
+  return INVESTIGATE_KEYWORDS.some(k => lower.includes(k));
+}
+
+function buildChips() {
+  const el = document.getElementById('chips');
+
+  const qaLabel = document.createElement('div');
+  qaLabel.style.cssText = 'font-size:10px;color:var(--muted);width:100%;text-transform:uppercase;letter-spacing:1px;margin-top:2px';
+  qaLabel.textContent = 'Q&A — instant';
+  el.appendChild(qaLabel);
+
+  QA_CHIPS.forEach(s => {
+    const c = document.createElement('div');
+    c.className = 'chip';
+    c.textContent = s.label;
+    c.onclick = () => { document.getElementById('chat-input').value = s.q; sendChat(); };
+    el.appendChild(c);
+  });
+
+  const invLabel = document.createElement('div');
+  invLabel.style.cssText = 'font-size:10px;color:var(--muted);width:100%;text-transform:uppercase;letter-spacing:1px;margin-top:8px';
+  invLabel.textContent = 'Investigate — runs all 5 agents (~30–60s)';
+  el.appendChild(invLabel);
+
+  INVESTIGATE_CHIPS.forEach(s => {
+    const c = document.createElement('div');
+    c.className = 'chip action-chip';
+    c.textContent = s.label;
+    c.onclick = () => { document.getElementById('chat-input').value = s.q; sendChat(); };
+    el.appendChild(c);
+  });
+}
+
+// Pipeline step animator
+const PIPELINE_STEPS = [
+  { id: 'cp-1', label: '1 · Ingest', ms: 1000 },
+  { id: 'cp-2', label: '2 · Velocity', ms: 6000 },
+  { id: 'cp-3', label: '3 · Behaviour', ms: 14000 },
+  { id: 'cp-4', label: '4 · Network', ms: 22000 },
+  { id: 'cp-5', label: '5 · Decision', ms: 30000 },
+  { id: 'cp-6', label: '6 · Action', ms: 38000 },
+  { id: 'cp-7', label: '7 · A2A SAR', ms: 46000 },
+];
+const ETA_MSGS = [
+  'Initialising agents…',
+  'Transaction Sentinel analysing velocity…',
+  'Behaviour Profiler computing deviation score…',
+  'Network Investigator checking device fingerprints…',
+  'Orchestrator synthesising risk scores…',
+  'Action Executor blocking and creating alerts…',
+  'Compliance Reporter filing SAR via A2A…',
+  'Finalising report…',
+];
+
+let _pipelineTimers = [];
+
+function startPipelineAnim() {
+  // reset all steps
+  PIPELINE_STEPS.forEach(s => {
+    const el = document.getElementById(s.id);
+    if (el) { el.className = 'pipe-step'; el.textContent = s.label; }
+  });
+  document.getElementById('pipeline-bar').style.display = 'block';
+  document.getElementById('agent-running-badge').style.display = 'flex';
+  document.getElementById('agent-idle-badge').style.display = 'none';
+  document.getElementById('pipeline-eta').textContent = ETA_MSGS[0];
+  document.getElementById('agent-stage-label').textContent = ETA_MSGS[0];
+
+  _pipelineTimers.forEach(clearTimeout);
+  _pipelineTimers = [];
+
+  PIPELINE_STEPS.forEach((s, i) => {
+    const t = setTimeout(() => {
+      // mark previous done
+      if (i > 0) {
+        const prev = document.getElementById(PIPELINE_STEPS[i-1].id);
+        if (prev) prev.className = 'pipe-step done';
+      }
+      const el = document.getElementById(s.id);
+      if (el) el.className = 'pipe-step active';
+      const eta = ETA_MSGS[i] || ETA_MSGS[ETA_MSGS.length - 1];
+      document.getElementById('pipeline-eta').textContent = eta;
+      document.getElementById('agent-stage-label').textContent = eta;
+    }, s.ms);
+    _pipelineTimers.push(t);
+  });
+}
+
+function stopPipelineAnim() {
+  _pipelineTimers.forEach(clearTimeout);
+  _pipelineTimers = [];
+  // mark all done
+  PIPELINE_STEPS.forEach(s => {
+    const el = document.getElementById(s.id);
+    if (el) { el.className = 'pipe-step done'; }
+  });
+  setTimeout(() => {
+    document.getElementById('pipeline-bar').style.display = 'none';
+    document.getElementById('agent-running-badge').style.display = 'none';
+    document.getElementById('agent-idle-badge').style.display = 'flex';
+    document.getElementById('pipeline-eta').textContent = 'Initialising agents…';
+  }, 1200);
+}
+
+const _SESSION_ID = 'session_' + Math.random().toString(36).slice(2);
+
+async function sendChat() {
+  const input = document.getElementById('chat-input');
+  const q = input.value.trim();
+  if (!q) return;
+  input.value = '';
+  document.getElementById('chat-send').disabled = true;
+
+  const msgs = document.getElementById('chat-messages');
+
+  // User bubble
+  const uMsg = document.createElement('div');
+  uMsg.className = 'msg user';
+  uMsg.textContent = q;
+  msgs.appendChild(uMsg);
+
+  const investigate = isInvestigation(q);
+
+  // Thinking bubble
+  const thinking = document.createElement('div');
+  thinking.className = 'msg thinking';
+  thinking.textContent = investigate
+    ? '⚙️ Running full agent pipeline — Transaction Sentinel, Behaviour Profiler, Network Investigator, Action Executor, Compliance Reporter…'
+    : '⏳ Querying live Elasticsearch data…';
+  msgs.appendChild(thinking);
+  msgs.scrollTop = msgs.scrollHeight;
+
+  if (investigate) startPipelineAnim();
+
+  try {
+    const endpoint = investigate ? '/api/run-custom' : '/api/chat';
+    const body = investigate
+      ? JSON.stringify({ prompt: q })
+      : JSON.stringify({ question: q, session_id: _SESSION_ID });
+
+    const r = await fetch(API + endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body,
+    });
+    const d = await r.json();
+    const answer = d.result || d.answer || d.error || 'No response.';
+
+    thinking.remove();
+    if (investigate) stopPipelineAnim();
+
+    const botMsg = document.createElement('div');
+    botMsg.className = investigate ? 'msg bot action' : 'msg bot';
+    botMsg.innerHTML = answer
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/\n/g, '<br>')
+      .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+      .replace(/══+/g, '<hr style="border-color:var(--border);margin:8px 0">')
+      .replace(/🔍|🚨|⚠️|🛡️|💰|📁|📄|🤝|📋/g, '<span style="font-size:14px">$&</span>');
+    msgs.appendChild(botMsg);
+
+    if (investigate) pollStats();
+
+  } catch(e) {
+    thinking.remove();
+    if (investigate) stopPipelineAnim();
+    const errMsg = document.createElement('div');
+    errMsg.className = 'msg bot';
+    errMsg.style.borderColor = 'rgba(239,68,68,.4)';
+    errMsg.textContent = 'Error: ' + e.message;
+    msgs.appendChild(errMsg);
+  }
+
+  msgs.scrollTop = msgs.scrollHeight;
+  document.getElementById('chat-send').disabled = false;
+  input.focus();
+}
+
+// ── Boot ───────────────────────────────────────────────────────────────────
+buildChips();
+connectStream();
+pollStats();
+setInterval(pollStats, POLL_MS);
+</script>
+</body>
+</html>

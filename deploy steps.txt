@@ -1,0 +1,100 @@
+Deployment Steps for FraudSentinel (Backend + Frontend)
+
+1. Open terminal in project root:
+   cd C:\forage_projects\fraudsentinel
+
+2. Authenticate and set the project:
+   gcloud auth login
+   gcloud auth application-default login
+   gcloud config set project aisecurity-493611
+
+3. Ensure secrets are created and have enabled versions:
+   gcloud secrets list --project=aisecurity-493611
+   gcloud secrets versions list ELASTICSEARCH_URL --project=aisecurity-493611
+   gcloud secrets versions list ELASTICSEARCH_API_KEY --project=aisecurity-493611
+   gcloud secrets versions list GOOGLE_API_KEY --project=aisecurity-493611
+
+4. Build both Docker images using Cloud Build:
+   gcloud builds submit . --config=cloudbuild.yaml --project=aisecurity-493611
+
+REM After backend is deployed, get its URL:
+gcloud run services describe fraudsentinel-backend --region=us-central1 --project=aisecurity-493611 --format="value(status.url)"
+https://fraudsentinel-backend-z5n76mqzia-uc.a.run.app
+
+REM Copy the URL it prints, then paste it below:
+gcloud run deploy fraudsentinel-frontend ^
+  --image=us-central1-docker.pkg.dev/aisecurity-493611/fraudsentinel/fraudsentinel-frontend:latest ^
+  --region=us-central1 ^
+  --platform=managed ^
+  --allow-unauthenticated ^
+  --memory=512Mi ^
+  --cpu=1 ^
+  --min-instances=0 ^
+  --max-instances=3 ^
+  --timeout=300 ^
+  --set-env-vars="BACKEND_URL=https://fraudsentinel-backend-z5n76mqzia-uc.a.run.app" ^
+  --project=aisecurity-493611
+
+5. Deploy the backend service:
+   gcloud run deploy fraudsentinel-frontend ^
+  --image=us-central1-docker.pkg.dev/aisecurity-493611/fraudsentinel/fraudsentinel-frontend:latest ^
+  --region=us-central1 --platform=managed --allow-unauthenticated ^
+  --memory=512Mi --cpu=1 --timeout=300 ^
+  --set-env-vars="BACKEND_URL=https://fraudsentinel-backend-269112921384.us-central1.run.app" ^
+  --project=aisecurity-493611
+
+6. Get the backend URL for frontend deployment:
+   gcloud run services describe fraudsentinel-backend \
+     --region=us-central1 \
+     --project=aisecurity-493611 \
+     --format="value(status.url)"
+
+7. Deploy the frontend service using the backend URL:
+   BACKEND_URL="https://fraudsentinel-backend-269112921384.us-central1.run.app"
+   gcloud run deploy fraudsentinel-frontend \
+     --image=us-central1-docker.pkg.dev/aisecurity-493611/fraudsentinel/fraudsentinel-frontend:latest \
+     --region=us-central1 \
+     --platform=managed \
+     --allow-unauthenticated \
+     --memory=512Mi \
+     --cpu=1 \
+     --min-instances=0 \
+     --max-instances=3 \
+     --timeout=300 \
+     --set-env-vars="BACKEND_URL=$BACKEND_URL" \
+     --project=aisecurity-493611
+
+8. Verify the deployed services:
+   curl https://fraudsentinel-backend-269112921384.us-central1.run.app/api/stats
+   curl https://fraudsentinel-frontend-269112921384.us-central1.run.app/health
+
+9. If you changed code, follow this flow:
+   a) Change backend code only (Python, agents, API logic):
+      - Run step 4 to rebuild images.
+      - Run step 5 to redeploy only backend.
+      - Frontend redeploy is optional if BACKEND_URL did not change.
+
+   b) Change frontend code only (dashboard HTML, JS, server.js):
+      - Run step 4 to rebuild images.
+      - Run step 7 to redeploy only frontend.
+      - Backend redeploy is not necessary unless backend code also changed.
+
+   c) Change both backend and frontend:
+      - Run step 4 to rebuild images.
+      - Run step 5 to redeploy backend.
+      - Run step 7 to redeploy frontend.
+
+10. If you want to refresh the dashboard HTML copy:
+    copy dashboard\index.html frontend\public\index.html
+    then run step 4 and step 7.
+
+11. If deployment fails:
+    - Check backend logs:
+      gcloud logging read "resource.type=cloud_run_revision AND resource.labels.service_name=fraudsentinel-backend" --project=aisecurity-493611 --limit=20
+    - Check frontend logs:
+      gcloud logging read "resource.type=cloud_run_revision AND resource.labels.service_name=fraudsentinel-frontend" --project=aisecurity-493611 --limit=20
+
+Notes:
+- Use the latest secret versions when deploying backend.
+- The frontend service needs the actual backend URL in BACKEND_URL.
+- If you edit only `frontend/public/index.html`, copy it from `dashboard/index.html` before rebuilding.

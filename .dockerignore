@@ -1,0 +1,17 @@
+__pycache__/
+**/__pycache__/
+*.pyc
+*.pyo
+.env
+.adk/
+*.db
+dashboard/
+demo.py
+setup/
+.gitignore
+README.md
+HACKATHON_GUIDE.md
+deploy.md
+venv/
+.venv/
+node_modules/
